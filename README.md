@@ -107,10 +107,12 @@ Shows 4 panels: mid-price with bid-ask band, spread, volume, and returns (5-min 
 ## Development
 
 ```bash
-cargo test                    # 94 tests across 7 test files
+cargo test                    # 152 tests, approximately 1 s after the build
 cargo clippy --all-targets    # must pass with zero warnings
 cargo bench                   # criterion benchmarks
 ```
+
+The `[profile.test]` of the workspace `Cargo.toml` sets `opt-level = 3` and keeps the debug assertions and the overflow checks on. Thus the test build takes more time, but the tests run fast.
 
 **Type conventions:** Prices `i64` (tick units), quantities `u64`, order IDs `u64` (exchange-assigned), timestamps `u64` (nanoseconds), agent IDs `usize`, symbols `u32`.
 
