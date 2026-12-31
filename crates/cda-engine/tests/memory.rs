@@ -9,32 +9,46 @@
 //! grow that set to 309 GB.
 //!
 //! This lives in its own test binary so the counting allocator observes only
-//! this test's allocation traffic.
+//! this file's allocation traffic. The allocator counts the bytes of each
+//! thread apart: the other tests and the test harness run on other threads,
+//! so they cannot change the count of a test.
 
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::cell::Cell;
 
 use cda_engine::{LimitOrder, OrderBook, Side};
 
-static LIVE_BYTES: AtomicUsize = AtomicUsize::new(0);
+thread_local! {
+    /// Bytes allocated minus bytes freed by the current thread.
+    static LIVE_BYTES: Cell<isize> = const { Cell::new(0) };
+}
 
-/// Wraps the system allocator to track currently-allocated bytes.
+/// Adds `delta` to the live bytes of the current thread.
+fn track(delta: isize) {
+    let _ = LIVE_BYTES.try_with(|live| live.set(live.get() + delta));
+}
+
+/// The live bytes of the current thread.
+fn live_bytes() -> isize {
+    LIVE_BYTES.with(Cell::get)
+}
+
+/// Wraps the system allocator to track currently-allocated bytes, per thread.
 struct Counting;
 
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        LIVE_BYTES.fetch_add(layout.size(), Ordering::Relaxed);
+        track(layout.size() as isize);
         System.alloc(layout)
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        LIVE_BYTES.fetch_sub(layout.size(), Ordering::Relaxed);
+        track(-(layout.size() as isize));
         System.dealloc(ptr, layout);
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        LIVE_BYTES.fetch_add(new_size, Ordering::Relaxed);
-        LIVE_BYTES.fetch_sub(layout.size(), Ordering::Relaxed);
+        track(new_size as isize - layout.size() as isize);
         System.realloc(ptr, layout, new_size)
     }
 }
@@ -61,16 +75,16 @@ fn place_cancel_churn_does_not_grow_the_book() {
     let mut book = OrderBook::new();
 
     churn(&mut book, 0..10_000); // let every structure reach its steady capacity
-    let after_warmup = LIVE_BYTES.load(Ordering::Relaxed);
+    let after_warmup = live_bytes();
 
     churn(&mut book, 10_000..110_000); // 10x as many cancels again
-    let after_churn = LIVE_BYTES.load(Ordering::Relaxed);
+    let after_churn = live_bytes();
 
     assert_eq!(book.order_count(), 0, "no order should be left resting");
     assert!(
         after_churn <= after_warmup,
         "book grew by {} bytes across 100k further cancels — cancelled orders are being retained",
-        after_churn.saturating_sub(after_warmup),
+        after_churn - after_warmup,
     );
 }
 
