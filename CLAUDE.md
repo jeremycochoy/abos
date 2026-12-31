@@ -3,7 +3,7 @@
 ## Commands
 
 ```bash
-cargo test                    # run all tests (94 tests across 7 test files)
+cargo test                    # run all tests (152 tests, approximately 1 s after the build)
 cargo clippy --all-targets    # lint check — must pass with zero warnings
 cargo bench                   # run criterion benchmarks
 
@@ -15,6 +15,8 @@ cargo run --release --bin four_agents         # 14 agents (9 ZI + 3 TF + 1 TC + 
 python scripts/visualize.py l1_snapshots.parquet           # interactive plot
 python scripts/visualize.py l1_snapshots.parquet --save     # save PNG
 ```
+
+`[profile.test]` in the workspace `Cargo.toml` builds the tests at `opt-level = 3`, with debug assertions and overflow checks on.
 
 ## Repository Structure
 
